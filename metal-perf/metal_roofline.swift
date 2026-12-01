@@ -23,6 +23,7 @@
 // └────────────────┴──────────────────────┴──────────────────────┴──────────────────────┴──────────────────────┴──────────────────────┴──────────────────────┴──────────────────────┴──────────────────────┘
 
 import Foundation
+import IOKit
 import Metal
 
 // MARK: - Metal Shaders
@@ -166,6 +167,24 @@ func makeDevice() -> (MTLDevice, MTLCommandQueue) {
     fatalError("Cannot create command queue")
   }
   return (device, queue)
+}
+
+// Number of GPU cores, read from the IORegistry (same logic as MPSDevice::getCoreCount() in PyTorch)
+func gpuCoreCount() -> Int {
+  var iterator: io_iterator_t = 0
+  guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AGXAccelerator"), &iterator) == KERN_SUCCESS else {
+    return 0
+  }
+  defer { IOObjectRelease(iterator) }
+  var entry = IOIteratorNext(iterator)
+  while entry != 0 {
+    defer { IOObjectRelease(entry); entry = IOIteratorNext(iterator) }
+    if let count = IORegistryEntryCreateCFProperty(entry, "gpu-core-count" as CFString, kCFAllocatorDefault, 0)?
+      .takeRetainedValue() as? Int {
+      return count
+    }
+  }
+  return 0
 }
 
 func makePipeline(_ device: MTLDevice, name: String, source: String) -> MTLComputePipelineState {
@@ -574,6 +593,7 @@ let (device, queue) = makeDevice()
 
 print("Metal Roofline Benchmark")
 print("Device: \(device.name)")
+print("GPU Cores: \(gpuCoreCount())")
 print("Max Buffer: \(device.maxBufferLength / (1024*1024)) MB")
 print("Max Threadgroup Memory: \(device.maxThreadgroupMemoryLength) bytes")
 print("Working Set: \(device.recommendedMaxWorkingSetSize / (1024*1024)) MB")
